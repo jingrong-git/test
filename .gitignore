@@ -9,3 +9,11 @@ build/
 *.ipa
 *.dSYM.zip
 *.dSYM
+
+# Python
+__pycache__/
+*.pyc
+venv/
+colorization/
+*.mlpackage
+!RenewMyOldPhoto/*.mlpackage
