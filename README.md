@@ -17,6 +17,7 @@ target builds for iPhone, iPad and Mac.
 | Black & white or sepia | Consistent monochrome look | `CIColorControls`, `CISepiaTone` |
 | Sharpen | Soft detail | `CIUnsharpMask` |
 | Upscale 2× or 4× | Small scans | `CILanczosScaleTransform`, or the AI model |
+| **Colorize** (optional) | Black-and-white and sepia photos | Core ML colorization model; its colour is blended onto the full-resolution photo with `CIColorBlendMode` |
 | **AI enhancement** (optional) | Super-resolution and restoration | Core ML + Vision on the Neural Engine, tiled for full-resolution detail |
 
 Other features: a before/after slider, presets (Gentle, Standard, Heavy Damage,
@@ -39,7 +40,40 @@ Photos, and JPEG export. Everything runs on the device; no photos are uploaded.
      The first time, enable *Developer Mode* on the iPhone (Settings › Privacy & Security).
 4. Press **⌘R**.
 
-## Adding an AI model (optional)
+## Colorizing black-and-white photos
+
+When you open a photo, the app checks whether it's black and white (sepia and
+other single-tone prints count too). If it is, and a colorization model is
+loaded, the photo is colorized automatically. You can turn this off or set the
+color strength in the **Colorize** section. Color photos are never colorized
+unless you turn it on yourself.
+
+The model works at a small size (256×256). Only its *color* is used: the color
+is scaled up and blended onto the full-resolution photo, so no detail is lost.
+
+### Getting a colorization model
+
+Apple doesn't ship a colorization model, so you convert the open-source
+**Colorful Image Colorization** model by Zhang et al. (BSD licence) once, on
+your Mac. In Terminal, from this repository's folder:
+
+```bash
+git clone https://github.com/richzhang/colorization.git
+python3 -m venv venv && source venv/bin/activate
+pip install torch coremltools
+python3 Tools/convert_colorizer.py --repo colorization
+```
+
+This creates `Colorizer.mlpackage` (`--model eccv16` gives the older, original model). Then either:
+
+- **Bundle it:** drag `Colorizer.mlpackage` into the `RenewMyOldPhoto` folder in Xcode, so it loads at launch, or
+- **Load it at runtime:** in the app, choose *Colorize › Load Colorization Model…*.
+
+Other models work too, if they are one of these two kinds:
+- **Lab models:** L channel (0–100) in, as an array or grayscale image; a/b channels out, as a `2×H×W` array.
+- **RGB models:** image in, colorized image out (DeOldify-style).
+
+## Adding an AI enhancement model (optional)
 
 The app works without any model. To add AI super-resolution or restoration, use
 any Core ML **image-to-image** model, for example Real-ESRGAN converted with
@@ -69,8 +103,11 @@ RenewMyOldPhoto/
 ├── Restoration/
 │   ├── RestorationSettings.swift Settings and presets
 │   ├── PhotoRestorer.swift       Core Image restoration pipeline
+│   ├── PhotoColorizer.swift      Core ML colorization + black-and-white detection
 │   └── CoreMLEnhancer.swift      Optional Core ML / Vision AI step
 └── Assets.xcassets               App icon and accent color
+Tools/
+└── convert_colorizer.py          Converts the open-source colorization model to Core ML
 ```
 
 The project uses Xcode 16 synchronized folders, so new files you add to the

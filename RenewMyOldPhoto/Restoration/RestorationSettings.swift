@@ -24,6 +24,10 @@ struct RestorationSettings: Equatable, Sendable {
     var contrast: Double = 0.0           // -0.5...0.5
     var colorMode: ColorMode = .keepColor
 
+    // Colorization (needs a Core ML colorization model)
+    var colorize: Bool = false           // add colour to black-and-white photos
+    var colorizeStrength: Double = 1.0   // 0 = grayscale, 1 = full model colour
+
     // Detail
     var sharpen: Double = 0.4
     var upscale: Int = 1                 // 1, 2 or 4

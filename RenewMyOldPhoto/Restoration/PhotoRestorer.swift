@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 /// Pipeline:
 ///   1. Clean-up   – dust & scratch removal (median blend), noise reduction
 ///   2. AI model   – optional Core ML image-to-image model (runs on the GPU / Neural Engine)
+///   2b. Colorize  – optional Core ML colorization of black-and-white photos
 ///   3. Tone       – Apple auto-enhance, fade recovery, colour-cast removal, vibrance
 ///   4. Look       – brightness / contrast, black & white or sepia
 ///   5. Detail     – unsharp mask, Lanczos upscaling
@@ -54,6 +55,7 @@ final class PhotoRestorer: @unchecked Sendable {   // CIContext is thread-safe
     func restore(_ input: CGImage,
                  settings s: RestorationSettings,
                  enhancer: CoreMLEnhancer?,
+                 colorizer: PhotoColorizer?,
                  preview: Bool) -> CGImage? {
         var image = CIImage(cgImage: input)
         let originalExtent = image.extent
@@ -86,8 +88,18 @@ final class PhotoRestorer: @unchecked Sendable {   // CIContext is thread-safe
         }
         let workingExtent = image.extent
 
+        // 2b. Colorization ----------------------------------------------------
+        var colorized = false
+        if s.colorize, let colorizer,
+           let result = colorizer.colorize(image, strength: s.colorizeStrength, context: context) {
+            image = result
+            colorized = true
+        }
+        // A colorized photo always keeps its new colour.
+        let colorMode: RestorationSettings.ColorMode = colorized ? .keepColor : s.colorMode
+
         // 3. Tone & colour -------------------------------------------------
-        if s.colorCastFix > 0.01 {
+        if s.colorCastFix > 0.01, !colorized {   // the colorizer already starts from neutral gray
             image = neutralizeColorCast(image, amount: s.colorCastFix)
         }
         if s.autoEnhance {
@@ -116,7 +128,7 @@ final class PhotoRestorer: @unchecked Sendable {   // CIContext is thread-safe
             curve.point4 = CGPoint(x: 1, y: 1)
             image = curve.outputImage ?? image
         }
-        if s.vibrance > 0.01, s.colorMode == .keepColor {
+        if s.vibrance > 0.01, colorMode == .keepColor {
             let filter = CIFilter.vibrance()
             filter.inputImage = image
             filter.amount = Float(s.vibrance)
@@ -128,10 +140,10 @@ final class PhotoRestorer: @unchecked Sendable {   // CIContext is thread-safe
         controls.inputImage = image
         controls.brightness = Float(s.brightness * 0.3)
         controls.contrast = Float(1 + s.contrast)
-        controls.saturation = s.colorMode == .keepColor ? 1 : 0
+        controls.saturation = colorMode == .keepColor ? 1 : 0
         image = controls.outputImage ?? image
 
-        if s.colorMode == .sepia {
+        if colorMode == .sepia {
             let sepia = CIFilter.sepiaTone()
             sepia.inputImage = image
             sepia.intensity = 0.75

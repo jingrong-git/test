@@ -25,16 +25,27 @@ final class RestorationModel {
     private(set) var enhancer: CoreMLEnhancer?
     var aiModelName: String? { enhancer?.name }
 
+    private(set) var colorizer: PhotoColorizer?
+    var colorizerName: String? { colorizer?.name }
+    /// True when the opened photo is black and white (or sepia / single-tone).
+    private(set) var isMonochrome = false
+
     private let restorer = PhotoRestorer()
     private var renderTask: Task<Void, Never>?
     private static let previewMaxDimension: CGFloat = 1600
 
     init() {
-        // Pick up a model bundled as PhotoEnhancer.mlpackage, if any.
+        // Pick up models bundled as PhotoEnhancer.mlpackage / Colorizer.mlpackage, if any.
         Task { [weak self] in
-            let bundled = await Task.detached(priority: .utility) { CoreMLEnhancer.loadBundled() }.value
-            guard let self, let bundled, self.enhancer == nil else { return }
-            self.enhancer = bundled
+            let bundled = await Task.detached(priority: .utility) {
+                (CoreMLEnhancer.loadBundled(), PhotoColorizer.loadBundled())
+            }.value
+            guard let self else { return }
+            if self.enhancer == nil, let enhancer = bundled.0 { self.enhancer = enhancer }
+            if self.colorizer == nil, let colorizer = bundled.1 {
+                self.colorizer = colorizer
+                if self.isMonochrome { self.settings.colorize = true }
+            }
             self.scheduleRender()
         }
     }
@@ -44,10 +55,12 @@ final class RestorationModel {
     func load(data: Data) async {
         let restorer = restorer
         let maxDimension = Self.previewMaxDimension
-        let decoded: (full: CGImage, preview: CGImage)? = await Task.detached(priority: .userInitiated) {
-            guard let full = restorer.decode(data) else { return nil }
-            return (full, restorer.downscaled(full, maxDimension: maxDimension))
-        }.value
+        let decoded: (full: CGImage, preview: CGImage, monochrome: Bool)? =
+            await Task.detached(priority: .userInitiated) {
+                guard let full = restorer.decode(data) else { return nil }
+                let preview = restorer.downscaled(full, maxDimension: maxDimension)
+                return (full, preview, PhotoColorizer.isMonochrome(preview, context: restorer.context))
+            }.value
 
         guard let decoded else {
             errorMessage = "That file couldn't be opened as a photo."
@@ -56,6 +69,10 @@ final class RestorationModel {
         original = decoded.full
         previewOriginal = decoded.preview
         previewRestored = nil
+        isMonochrome = decoded.monochrome
+        // Colorize black-and-white photos automatically when a model is available;
+        // never colorize a photo that already has colour.
+        settings.colorize = decoded.monochrome && colorizer != nil
         scheduleRender()
     }
 
@@ -81,6 +98,23 @@ final class RestorationModel {
         }
     }
 
+    func loadColorizer(from url: URL) async {
+        do {
+            colorizer = try await PhotoColorizer.load(from: url)
+            settings.colorize = original == nil || isMonochrome
+            statusMessage = "Colorization model “\(colorizer?.name ?? "")” loaded."
+            scheduleRender()
+        } catch {
+            errorMessage = "Couldn't load the colorization model: \(error.localizedDescription)"
+        }
+    }
+
+    func removeColorizer() {
+        colorizer = nil
+        settings.colorize = false
+        scheduleRender()
+    }
+
     func removeAIModel() {
         enhancer = nil
         scheduleRender()
@@ -90,17 +124,23 @@ final class RestorationModel {
         var next = preset.settings
         next.upscale = settings.upscale
         next.useAIModel = settings.useAIModel
+        next.colorize = settings.colorize
+        next.colorizeStrength = settings.colorizeStrength
         settings = next
     }
 
-    func reset() { settings = .standard }
+    func reset() {
+        var next = RestorationSettings.standard
+        next.colorize = isMonochrome && colorizer != nil
+        settings = next
+    }
 
     // MARK: - Rendering
 
     private func scheduleRender() {
         renderTask?.cancel()
         guard let source = previewOriginal else { return }
-        let settings = settings, enhancer = enhancer, restorer = restorer
+        let settings = settings, enhancer = enhancer, colorizer = colorizer, restorer = restorer
         isRendering = true
 
         renderTask = Task {
@@ -109,7 +149,8 @@ final class RestorationModel {
             guard !Task.isCancelled else { return }
 
             let result = await Task.detached(priority: .userInitiated) {
-                restorer.restore(source, settings: settings, enhancer: enhancer, preview: true)
+                restorer.restore(source, settings: settings, enhancer: enhancer,
+                                 colorizer: colorizer, preview: true)
             }.value
 
             guard !Task.isCancelled else { return }
@@ -123,10 +164,10 @@ final class RestorationModel {
         guard let original else { return nil }
         isExporting = true
         defer { isExporting = false }
-        let settings = settings, enhancer = enhancer, restorer = restorer
+        let settings = settings, enhancer = enhancer, colorizer = colorizer, restorer = restorer
         return await Task.detached(priority: .userInitiated) {
-            guard let restored = restorer.restore(original, settings: settings,
-                                                  enhancer: enhancer, preview: false) else { return nil }
+            guard let restored = restorer.restore(original, settings: settings, enhancer: enhancer,
+                                                  colorizer: colorizer, preview: false) else { return nil }
             return restorer.jpegData(restored)
         }.value
     }

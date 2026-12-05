@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 /// All restoration settings, grouped like the pipeline runs them.
 struct ControlsView: View {
     @Environment(RestorationModel.self) private var model
+    /// Which kind of Core ML model the file picker is choosing.
+    private enum ModelKind { case enhancer, colorizer }
+    @State private var importingModel: ModelKind = .enhancer
     @State private var showingModelImporter = false
 
     var body: some View {
@@ -36,6 +39,8 @@ struct ControlsView: View {
                 Text("Clean Up")
             }
 
+            colorizeSection
+
             Section {
                 Toggle(isOn: $model.settings.autoEnhance) {
                     Label("Apple Auto Enhance", systemImage: "wand.and.stars")
@@ -46,7 +51,7 @@ struct ControlsView: View {
                                  value: $model.settings.colorCastFix)
                 AdjustmentSlider("Vibrance", systemImage: "paintpalette",
                                  value: $model.settings.vibrance)
-                    .disabled(model.settings.colorMode != .keepColor)
+                    .disabled(model.settings.colorMode != .keepColor && !model.settings.colorize)
                 AdjustmentSlider("Brightness", systemImage: "light.max",
                                  value: $model.settings.brightness, range: -0.5...0.5)
                 AdjustmentSlider("Contrast", systemImage: "circle.righthalf.filled",
@@ -58,6 +63,8 @@ struct ControlsView: View {
                 } label: {
                     Label("Look", systemImage: "camera.filters")
                 }
+                // A colorized photo always keeps its colour.
+                .disabled(model.settings.colorize && model.colorizerName != nil)
             } header: {
                 Text("Tone & Color")
             }
@@ -86,6 +93,7 @@ struct ControlsView: View {
                     Button("Remove Model", role: .destructive) { model.removeAIModel() }
                 } else {
                     Button {
+                        importingModel = .enhancer
                         showingModelImporter = true
                     } label: {
                         Label("Load AI Model…", systemImage: "brain")
@@ -106,9 +114,57 @@ struct ControlsView: View {
         .formStyle(.grouped)
         .fileImporter(isPresented: $showingModelImporter,
                       allowedContentTypes: Self.modelTypes) { result in
-            if case .success(let url) = result {
-                Task { await model.loadAIModel(from: url) }
+            guard case .success(let url) = result else { return }
+            let kind = importingModel
+            Task {
+                switch kind {
+                case .colorizer: await model.loadColorizer(from: url)
+                case .enhancer: await model.loadAIModel(from: url)
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var colorizeSection: some View {
+        @Bindable var model = model
+
+        Section {
+            if model.isMonochrome, model.colorizerName == nil {
+                Label("This looks like a black-and-white photo. Load a colorization model to add color.",
+                      systemImage: "info.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let name = model.colorizerName {
+                Toggle(isOn: $model.settings.colorize) {
+                    Label("Colorize Photo", systemImage: "paintbrush.pointed")
+                }
+                if model.settings.colorize {
+                    AdjustmentSlider("Color Strength", systemImage: "drop",
+                                     value: $model.settings.colorizeStrength)
+                }
+                if model.settings.colorize, !model.isMonochrome, model.previewOriginal != nil {
+                    Label("This photo already has color. Colorizing replaces it.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+                LabeledContent("Model", value: name)
+                Button("Remove Colorization Model", role: .destructive) { model.removeColorizer() }
+            } else {
+                Button {
+                    importingModel = .colorizer
+                    showingModelImporter = true
+                } label: {
+                    Label("Load Colorization Model…", systemImage: "paintbrush.pointed")
+                }
+            }
+        } header: {
+            Text("Colorize")
+        } footer: {
+            Text("Adds natural color to black-and-white and sepia photos using an on-device Core ML colorization model. Only the color comes from the model, so the photo keeps all of its detail. Black-and-white photos are colorized automatically.")
         }
     }
 
