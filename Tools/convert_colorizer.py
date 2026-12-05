@@ -22,8 +22,30 @@ The converted model takes the L (lightness, 0...100) channel as a
 1x2xSIZExSIZE array named "ab", which is exactly what PhotoColorizer.swift expects.
 """
 import argparse
+import importlib.util
 import os
 import sys
+import types
+
+
+def stub_unused_modules() -> None:
+    """The colorizers package imports IPython, Pillow and scikit-image for its
+    demo helpers, but the models themselves don't use them. Provide empty
+    stand-ins for any that aren't installed so they don't have to be."""
+    stubs = {
+        "IPython": {"embed": lambda *a, **k: None},
+        "PIL": {"Image": types.ModuleType("PIL.Image")},
+        "skimage": {"color": types.ModuleType("skimage.color")},
+    }
+    for name, attributes in stubs.items():
+        if importlib.util.find_spec(name) is not None:
+            continue
+        module = types.ModuleType(name)
+        for attribute, value in attributes.items():
+            setattr(module, attribute, value)
+            if isinstance(value, types.ModuleType):
+                sys.modules[f"{name}.{attribute}"] = value
+        sys.modules[name] = module
 
 
 def main() -> None:
@@ -41,6 +63,7 @@ def main() -> None:
         sys.exit(f"Can't find the colorizers package in '{args.repo}'. "
                  "Clone https://github.com/richzhang/colorization and pass --repo.")
     sys.path.insert(0, os.path.abspath(args.repo))
+    stub_unused_modules()
 
     import coremltools as ct
     import torch
