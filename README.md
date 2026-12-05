@@ -57,12 +57,17 @@ Apple doesn't ship a colorization model, so you convert the open-source
 **Colorful Image Colorization** model by Zhang et al. (BSD licence) once, on
 your Mac. In Terminal, from this repository's folder:
 
+You need **Python 3.10–3.13**: coremltools doesn't support Python 3.14 yet.
+With conda:
+
 ```bash
 git clone https://github.com/richzhang/colorization.git
-python3 -m venv venv && source venv/bin/activate
+conda create -n coreml python=3.12 -y && conda activate coreml
 pip install torch coremltools
-python3 Tools/convert_colorizer.py --repo colorization
+python Tools/convert_colorizer.py --repo colorization
 ```
+
+Without conda, use `brew install python@3.12`, then `python3.12 -m venv venv312 && source venv312/bin/activate`.
 
 This creates `Colorizer.mlpackage` (`--model eccv16` gives the older, original model). Then either:
 

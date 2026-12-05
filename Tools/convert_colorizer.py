@@ -59,6 +59,18 @@ def main() -> None:
     parser.add_argument("--output", default="Colorizer.mlpackage")
     args = parser.parse_args()
 
+    # coremltools ships its native parts (needed to save .mlpackage files)
+    # only for Python 3.10-3.13. On newer Python, pip builds it without them
+    # and conversion fails at the end with "BlobWriter not loaded".
+    if not ((3, 10) <= sys.version_info[:2] <= (3, 13)):
+        sys.exit(
+            f"This is Python {sys.version_info.major}.{sys.version_info.minor}, but coremltools "
+            "needs Python 3.10-3.13 to save Core ML models.\n"
+            "With conda:     conda create -n coreml python=3.12 -y && conda activate coreml\n"
+            "With Homebrew:  brew install python@3.12 && python3.12 -m venv venv312 "
+            "&& source venv312/bin/activate\n"
+            "Then: pip install torch coremltools && python Tools/convert_colorizer.py --repo colorization")
+
     if not os.path.isdir(os.path.join(args.repo, "colorizers")):
         sys.exit(f"Can't find the colorizers package in '{args.repo}'. "
                  "Clone https://github.com/richzhang/colorization and pass --repo.")
