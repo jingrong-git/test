@@ -93,6 +93,9 @@ final class RestorationModel {
             settings.useAIModel = true
             statusMessage = "AI model “\(enhancer?.name ?? "")” loaded."
             scheduleRender()
+        } catch CoreMLEnhancer.EnhancerError.notAnImageModel {
+            // Most likely the colorization model picked with the wrong button.
+            await loadColorizer(from: url)
         } catch {
             errorMessage = "Couldn't load the Core ML model: \(error.localizedDescription)"
         }

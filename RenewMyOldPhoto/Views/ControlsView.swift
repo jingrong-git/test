@@ -96,13 +96,13 @@ struct ControlsView: View {
                         importingModel = .enhancer
                         showingModelImporter = true
                     } label: {
-                        Label("Load AI Model…", systemImage: "brain")
+                        Label("Load Enhancement Model…", systemImage: "brain")
                     }
                 }
             } header: {
-                Text("AI Enhancement (Core ML)")
+                Text("AI Detail Enhancement (Core ML)")
             } footer: {
-                Text("Optional. Load any Core ML image-to-image model, such as a Real-ESRGAN super-resolution model, to enhance detail on device with the Neural Engine. Everything runs on your device.")
+                Text("Optional, and not needed for colorizing (use the Colorize section for that). Load a Core ML image-to-image model, such as a Real-ESRGAN super-resolution model, to sharpen detail on device with the Neural Engine. To pick a .mlpackage, select it and click Open; don't open the folder.")
             }
 
             Section {
@@ -168,11 +168,16 @@ struct ControlsView: View {
         }
     }
 
+    /// .mlpackage and .mlmodelc models are really folders. Unless the system
+    /// knows them as packages, the picker would open them like a folder, so
+    /// folders are selectable too: pick the .mlpackage itself.
     private static let modelTypes: [UTType] = [
         UTType(filenameExtension: "mlmodel"),
         UTType(filenameExtension: "mlpackage"),
         UTType(filenameExtension: "mlmodelc"),
         .package,
+        .folder,
+        .directory,
     ].compactMap { $0 }
 }
 

@@ -22,7 +22,16 @@ final class CoreMLEnhancer: @unchecked Sendable {
 
     static let bundledModelName = "PhotoEnhancer"
 
+    enum EnhancerError: LocalizedError {
+        /// The model doesn't output an image (a colorization model outputs a/b arrays).
+        case notAnImageModel
+        var errorDescription: String? { "This model doesn't output an image." }
+    }
+
     init(model: MLModel, name: String) throws {
+        guard model.modelDescription.outputDescriptionsByName.values.contains(where: { $0.type == .image }) else {
+            throw EnhancerError.notAnImageModel
+        }
         self.name = name
         self.visionModel = try VNCoreMLModel(for: model)
         let constraint = model.modelDescription.inputDescriptionsByName.values
