@@ -126,7 +126,10 @@ def main() -> None:
     # Core ML can only run predictions on macOS; elsewhere, conversion is enough.
     if sys.platform == "darwin":
         import numpy as np
-        prediction = mlmodel.predict({"L": example.numpy()})["ab"]
+        # Check with CPU+GPU, as the app runs it: on the Neural Engine this
+        # model's output is far from PyTorch's, so the app avoids it.
+        check = ct.models.MLModel(args.output, compute_units=ct.ComputeUnit.CPU_AND_GPU)
+        prediction = check.predict({"L": example.numpy()})["ab"]
         diff = np.abs(prediction - reference.numpy()).mean()
         print(f"Checked on this Mac: mean difference from PyTorch = {diff:.3f}")
 

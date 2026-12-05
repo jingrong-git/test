@@ -89,7 +89,10 @@ final class PhotoColorizer: @unchecked Sendable {
 
     private static func load(compiledURL: URL, name: String) throws -> PhotoColorizer {
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .all
+        // Not the Neural Engine: on it the converted Zhang et al. models return
+        // a/b values far from the PyTorch reference (washed-out, wrong colours),
+        // while CPU and GPU match it. The model is small, so this costs little.
+        configuration.computeUnits = .cpuAndGPU
         return try PhotoColorizer(model: MLModel(contentsOf: compiledURL, configuration: configuration),
                                   name: name)
     }
@@ -298,24 +301,43 @@ final class PhotoColorizer: @unchecked Sendable {
                        bounds: CGRect(x: 0, y: 0, width: size, height: size),
                        format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
 
-        // Chroma of each pixel, relative to its luma.
-        var sumCb: Float = 0, sumCr: Float = 0, sumY: Float = 0
-        var samples: [(y: Float, cb: Float, cr: Float)] = []
+        // Chroma of each pixel, grouped by brightness. A toned print's tint can
+        // change with brightness (sepia is strongest in the midtones), but at
+        // any one brightness every pixel has the same tint.
+        let bins = 16
+        var sumCb = [Float](repeating: 0, count: bins), sumCr = sumCb, count = sumCb
+        var samples: [(bin: Int, cb: Float, cr: Float)] = []
         samples.reserveCapacity(size * size)
         for i in 0..<(size * size) {
             let r = pixels[i * 4], g = pixels[i * 4 + 1], b = pixels[i * 4 + 2]
             let y = 0.299 * r + 0.587 * g + 0.114 * b
             let cb = b - y, cr = r - y
-            samples.append((y, cb, cr))
-            sumCb += cb; sumCr += cr; sumY += y
+            let bin = min(bins - 1, max(0, Int(y * Float(bins))))
+            samples.append((bin, cb, cr))
+            sumCb[bin] += cb; sumCr[bin] += cr; count[bin] += 1
         }
-        guard sumY > 0 else { return true }
-        // A toned print has chroma ≈ luma × one fixed tint.
-        let tintCb = sumCb / sumY, tintCr = sumCr / sumY
         var deviation: Float = 0
         for s in samples {
-            deviation += hypotf(s.cb - s.y * tintCb, s.cr - s.y * tintCr)
+            let n = count[s.bin]
+            deviation += hypotf(s.cb - sumCb[s.bin] / n, s.cr - sumCr[s.bin] / n)
         }
-        return deviation / Float(samples.count) < 0.025
+        guard deviation / Float(samples.count) < 0.02 else { return false }
+
+        // …and those tints must share one hue (sepia goes brown → yellow,
+        // a cyanotype stays blue). A colour photo whose colour follows its
+        // brightness, like dark-blue sea and pale-yellow sand, fails this.
+        var hues: [Float] = []
+        for bin in 0..<bins where count[bin] > Float(samples.count) / 200 {
+            let cb = sumCb[bin] / count[bin], cr = sumCr[bin] / count[bin]
+            if hypotf(cb, cr) > 0.01 { hues.append(atan2f(cr, cb)) }
+        }
+        var spread: Float = 0
+        for a in hues {
+            for b in hues {
+                let d = abs(a - b)
+                spread = max(spread, min(d, 2 * .pi - d))
+            }
+        }
+        return spread < 45 * .pi / 180
     }
 }
